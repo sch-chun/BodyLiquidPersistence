@@ -1,6 +1,15 @@
-# BodyLiquidPersistence v2.2（mL 容量 + 体内保留 + 时间衰减 + 现实射精量换算）
+# BodyLiquidPersistence v2.3（mL 容量 + 体内保留 + 时间衰减 + 现实射精量换算）
 
 适用于 Degrees of Lewdity 0.5.12.13 的独立 Mod，不依赖秋枫白桦或简易框架。
+
+## v2.3 更新
+
+- **洗澡冲不掉体内液体时的随机描写与压力**：
+  - 洗澡/淋浴等使用 `<<wash>>` 的清洁动作结束后，如果阴道、肛门或口腔中仍有体内液体残留，会随机显示一段对应的特殊描写，并增加压力。
+  - 默认压力 = `12 + floor(体内残留总量 mL / 20)`，范围约 12–30；可在 `window.BodyLiquidPersistenceConfig.washNoticeBaseStress` / `washNoticeMaxStress` 中调整上下限。
+  - 每次进入该场景最多触发一次，避免同一段洗澡剧情里重复扣压力；游泳、淋雨、单纯下水等非清洁场景不触发。
+  - 可在游戏内模组设置中通过「洗澡冲不掉体内液体时触发随机文本与压力」开关关闭（默认开启）。
+  - 控制台可用 `window.BodyLiquidPersistence.getInternalResidue()` 查看残留量，`getWashNotice()` 预览触发结果。
 
 ## v2.1 更新
 
@@ -34,6 +43,7 @@
    - `<<wash>>` 只清空 `outerbodyparts`。
    - `<<waterwash>>` 只减少 `outerbodyparts`。
    - 体内液体与体内 `cumLoads` 不会被洗澡/下水清除；`cumLoads` 仍按原版寿命机制过期。
+   - 洗澡后若体内仍有液体残留，会触发随机特殊文本并增加压力（可在设置中关闭）。
    - 兼容 `Livestock Power Wash Cows Wash 2` 这类冲水剧情。
 
 4. **累计 mL 统计**

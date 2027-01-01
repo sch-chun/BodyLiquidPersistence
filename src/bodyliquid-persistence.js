@@ -94,6 +94,9 @@
 	if (!(Number(rawConfig.capacityMl.default) > 0)) rawConfig.capacityMl.default = DEFAULT_CAPACITIES_ML.default;
 	if (typeof rawConfig.contextInjectionEnabled !== 'boolean') rawConfig.contextInjectionEnabled = true;
 	if (typeof rawConfig.randomInjectionEnabled !== 'boolean') rawConfig.randomInjectionEnabled = true;
+	if (typeof rawConfig.washNoticeEnabled !== 'boolean') rawConfig.washNoticeEnabled = true;
+	if (!(Number(rawConfig.washNoticeBaseStress) > 0)) rawConfig.washNoticeBaseStress = 12;
+	if (!(Number(rawConfig.washNoticeMaxStress) >= Number(rawConfig.washNoticeBaseStress))) rawConfig.washNoticeMaxStress = 30;
 	if (!(Number(rawConfig.injectionRandomMin) > 0)) rawConfig.injectionRandomMin = 0.75;
 	if (!(Number(rawConfig.injectionRandomMax) >= Number(rawConfig.injectionRandomMin))) rawConfig.injectionRandomMax = 1.25;
 	if (!rawConfig.speciesMlFactors || typeof rawConfig.speciesMlFactors !== 'object') {
@@ -265,6 +268,10 @@
 		return getBooleanSetting('randomInjectionEnabled');
 	}
 
+	function getWashNoticeEnabled() {
+		return getBooleanSetting('washNoticeEnabled');
+	}
+
 	function getMlPerPoint(part) {
 		return getCapacityMl(part) / 5;
 	}
@@ -344,6 +351,11 @@
 				? base.randomInjectionEnabled
 				: (window.BodyLiquidPersistenceConfig.randomInjectionEnabled !== false);
 		}
+		if (typeof store.washNoticeEnabled !== 'boolean') {
+			store.washNoticeEnabled = base && typeof base.washNoticeEnabled === 'boolean'
+				? base.washNoticeEnabled
+				: (window.BodyLiquidPersistenceConfig.washNoticeEnabled !== false);
+		}
 		return store;
 	}
 
@@ -363,7 +375,8 @@
 			decayMlPerHour: Number(V.options[OPTION_KEY].decayMlPerHour),
 			capacityMl: Object.assign({}, V.options[OPTION_KEY].capacityMl),
 			contextInjectionEnabled: V.options[OPTION_KEY].contextInjectionEnabled,
-			randomInjectionEnabled: V.options[OPTION_KEY].randomInjectionEnabled
+			randomInjectionEnabled: V.options[OPTION_KEY].randomInjectionEnabled,
+			washNoticeEnabled: V.options[OPTION_KEY].washNoticeEnabled
 		};
 		if (mb && mb.var && mb.var.options && typeof mb.var.options.define === 'function') {
 			try {
@@ -380,7 +393,8 @@
 					decayMlPerHour: mbDefault.decayMlPerHour,
 					capacityMl: Object.assign({}, mbDefault.capacityMl),
 					contextInjectionEnabled: mbDefault.contextInjectionEnabled,
-					randomInjectionEnabled: mbDefault.randomInjectionEnabled
+					randomInjectionEnabled: mbDefault.randomInjectionEnabled,
+					washNoticeEnabled: mbDefault.washNoticeEnabled
 				};
 			} else {
 				ensureOptionStoreShape(mbStore, seed, null);
@@ -980,6 +994,104 @@
 		return result;
 	}
 
+	function getInternalResidue() {
+		var V = getVariables();
+		if (!V || !V.player || !V.player.bodyliquid) return { totalMl: 0, parts: [] };
+		var state = ensureState();
+		if (!state) return { totalMl: 0, parts: [] };
+		var info = getPartInfo();
+		var ordered = ['vagina', 'anus', 'mouth'];
+		var parts = [];
+		var total = 0;
+		for (var oi = 0; oi < ordered.length; oi++) {
+			var part = ordered[oi];
+			if (info.inner.indexOf(part) < 0) continue;
+			var ml = sumPools(state.ml[part], info.liquids);
+			if (!(ml > 0.05)) continue;
+			var liquids = {};
+			for (var li = 0; li < info.liquids.length; li++) {
+				var lq = info.liquids[li];
+				var val = Number(state.ml[part] && state.ml[part][lq]) || 0;
+				if (val > 0.05) liquids[lq] = val;
+			}
+			parts.push({
+				part: part,
+				name: PART_NAMES_ZH[part] || part,
+				ml: ml,
+				liquids: liquids
+			});
+			total += ml;
+		}
+		return { totalMl: total, parts: parts };
+	}
+
+	var lastWashNoticeKey = null;
+
+	function pickRandom(list) {
+		return list[Math.floor(Math.random() * list.length)];
+	}
+
+	function getPassageNoticeKey() {
+		var SC = window.SugarCube;
+		var turns = SC && SC.State && typeof SC.State.turns === 'number' ? SC.State.turns : '';
+		return getCurrentPassageName() + '|' + turns;
+	}
+
+	function getWashNotice() {
+		if (!getWashNoticeEnabled()) return null;
+		var residue = getInternalResidue();
+		if (!residue || !(residue.totalMl > 0.05) || !residue.parts.length) return null;
+
+		// At most one wash notice per passage turn (wash widgets may run twice in
+		// one scene/link); navigating to another visit/passage can trigger again.
+		var key = getPassageNoticeKey();
+		if (key && key === lastWashNoticeKey) return null;
+		lastWashNoticeKey = key;
+
+		var partPhrases = {
+			vagina: [
+				'No matter how much water you let run between your legs, the slick fluid left inside your vagina refuses to wash away.',
+				'You rinse yourself again and again, but a stubborn fluid stays tucked deep in your pussy, beyond the reach of the water.',
+				'The water washes your skin clean, yet the warm fullness inside your vagina lingers—nothing you do can rinse it out.'
+			],
+			anus: [
+				'You scrub and rinse thoroughly, but the thick fluid lodged deep in your rear refuses to wash away.',
+				'Warm water runs over you, yet something stays buried inside your anus, too deep for the shower to reach.',
+				'No matter how carefully you wash, the slick fullness left in your backside remains, making you feel unclean.'
+			],
+			mouth: [
+				'You rinse your mouth and spit more than once, but the lingering slick taste at the back of your throat refuses to go away.',
+				'Even after rinsing, you can still feel the sticky residue inside your mouth, impossible to wash out.',
+				'You try to wash the taste away, but the thick remnants in your mouth linger stubbornly.'
+			]
+		};
+		var closings = [
+			'Your skin is clean, but you still feel dirty inside.',
+			'Frustration and shame heat your cheeks—no amount of washing will make you feel clean.',
+			'You scrub harder, but it makes no difference; you cannot wash away what is inside.'
+		];
+
+		var sentences = [];
+		for (var i = 0; i < residue.parts.length; i++) {
+			var p = residue.parts[i];
+			var options = partPhrases[p.part] || ['Despite washing, the fluid left inside you refuses to wash away.'];
+			sentences.push(pickRandom(options));
+		}
+		sentences.push(pickRandom(closings));
+
+		var cfg = window.BodyLiquidPersistenceConfig || {};
+		var base = clampNumber(Number(cfg.washNoticeBaseStress) || 12, 1, 100);
+		var max = clampNumber(Number(cfg.washNoticeMaxStress) || Math.max(30, base), base, 100);
+		var stress = Math.round(clampNumber(base + Math.floor(residue.totalMl / 20), base, max));
+
+		return {
+			text: sentences.join(' '),
+			stress: stress,
+			totalMl: residue.totalMl,
+			parts: residue.parts
+		};
+	}
+
 	function getStatsHtml() {
 		var stats = getStats();
 		if (!stats) {
@@ -1045,6 +1157,8 @@
 				el.checked = getContextInjectionEnabled();
 			} else if (key === 'random-injection') {
 				el.checked = getRandomInjectionEnabled();
+			} else if (key === 'wash-notice') {
+				el.checked = getWashNoticeEnabled();
 			}
 		}
 	}
@@ -1062,6 +1176,8 @@
 			setBooleanSetting('contextInjectionEnabled', !!el.checked);
 		} else if (key === 'random-injection') {
 			setBooleanSetting('randomInjectionEnabled', !!el.checked);
+		} else if (key === 'wash-notice') {
+			setBooleanSetting('washNoticeEnabled', !!el.checked);
 		}
 		renderStats();
 	}
@@ -1140,6 +1256,9 @@
 		getMlPerPoint: getMlPerPoint,
 		getContextInjectionEnabled: getContextInjectionEnabled,
 		getRandomInjectionEnabled: getRandomInjectionEnabled,
+		getWashNoticeEnabled: getWashNoticeEnabled,
+		getInternalResidue: getInternalResidue,
+		getWashNotice: getWashNotice,
 		setBooleanSetting: setBooleanSetting,
 		beginVanillaChangeBatch: beginVanillaChangeBatch,
 		endVanillaChangeBatch: endVanillaChangeBatch,
