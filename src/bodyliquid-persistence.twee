@@ -199,7 +199,18 @@
 			<label for="blp-decay-ml-per-hour">体内液体衰减速度（mL / 小时）</label>
 			<input id="blp-decay-ml-per-hour" type="number" min="1" max="200" step="1" data-blp-key="decay"
 				onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)">
-			<div class="small-description">体内每个部位每小时清除的液体量（默认 10 mL/小时，按 mL 连续衰减，再映射回原版 0–5 点数）。</div>
+			<div class="small-description">体内每个部位每小时清除的基础液体量（默认 10 mL/小时），实际速度还要乘以当前点数阶段的倍率，再映射回原版 0–5 点数。</div>
+		</div>
+		<div class="settingsToggleItemWide">
+			<div><span class="gold">点数阶段衰减倍率</span>：5 最快 → 1 最慢</div>
+			<div class="blp-capacity-row">
+				<label>5 <input type="number" class="blp-num" min="0.05" max="10" step="0.05" data-blp-key="decay-mult-5" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"></label>
+				<label>4 <input type="number" class="blp-num" min="0.05" max="10" step="0.05" data-blp-key="decay-mult-4" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"></label>
+				<label>3 <input type="number" class="blp-num" min="0.05" max="10" step="0.05" data-blp-key="decay-mult-3" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"></label>
+				<label>2 <input type="number" class="blp-num" min="0.05" max="10" step="0.05" data-blp-key="decay-mult-2" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"></label>
+				<label>1 <input type="number" class="blp-num" min="0.05" max="10" step="0.05" data-blp-key="decay-mult-1" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"></label>
+			</div>
+			<div class="small-description">按原版点数阶段缩放基础衰减速度：默认 5:2.0 / 4:1.5 / 3:1.0 / 2:0.65 / 1:0.35；长间隔会逐阶段分段计算。</div>
 		</div>
 		<div class="settingsToggleItemWide">
 			<div><span class="gold">部位容量（mL）</span>：每点 = 容量 ÷ 5</div>
@@ -216,6 +227,11 @@
 			<label><input type="checkbox" data-blp-key="random-injection" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"> 注入量随机浮动（每批 ±25%）</label>
 			<label><input type="checkbox" data-blp-key="wash-notice" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"> 洗澡冲不掉体内液体时触发随机文本与压力</label>
 			<div class="small-description">洗澡/淋浴结束时若体内仍有残留液体，会显示随机描写并按残留量增加约 12–30 压力（每次进入该场景最多触发一次）。文本自动跟随当前汉化/游戏语言，也可用 BodyLiquidPersistenceConfig.washNoticeLanguage 强制 'zh' 或 'en'。</div>
+			<label><input type="checkbox" data-blp-key="decay-notice" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"> 体内液体随时间衰减时触发随机文本与压力</label>
+			<div class="small-description">仅阴道、肛门、口腔衰减时触发；文本按点数阶段 5–1 变化并自动跟随汉化/语言。默认每次衰减有 35% 概率触发（30 分钟游戏时间内最多一次），压力按阶段概率追加（5 最高、1 最低）。</div>
+			<div>
+				<label>体内衰减文本触发概率（%） <input type="number" class="blp-num" min="0" max="100" step="5" data-blp-key="decay-notice-chance" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"></label>
+			</div>
 		</div>
 		<details>
 			<summary>累计统计（mL）</summary>
@@ -234,7 +250,18 @@
 			<<numberslider "$options.maplebirch.BodyLiquidPersistence.decayMlPerHour" $options.maplebirch.BodyLiquidPersistence.decayMlPerHour 1 200 1>>
 			</label>
 		</div>
-		<div class="small-description">体内每个部位每小时清除的液体量（默认 10 mL/小时，按 mL 连续衰减，再映射回原版 0–5 点数）。</div>
+		<div class="small-description">体内每个部位每小时清除的基础液体量（默认 10 mL/小时），实际速度还要乘以当前点数阶段的倍率，再映射回原版 0–5 点数。</div>
+		<div class="settingsToggleItemWide">
+			<div><span class="gold">点数阶段衰减倍率</span>：5 最快 → 1 最慢</div>
+			<div class="blp-capacity-row">
+				<label>5 <input type="number" class="blp-num" min="0.05" max="10" step="0.05" data-blp-key="decay-mult-5" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"></label>
+				<label>4 <input type="number" class="blp-num" min="0.05" max="10" step="0.05" data-blp-key="decay-mult-4" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"></label>
+				<label>3 <input type="number" class="blp-num" min="0.05" max="10" step="0.05" data-blp-key="decay-mult-3" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"></label>
+				<label>2 <input type="number" class="blp-num" min="0.05" max="10" step="0.05" data-blp-key="decay-mult-2" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"></label>
+				<label>1 <input type="number" class="blp-num" min="0.05" max="10" step="0.05" data-blp-key="decay-mult-1" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"></label>
+			</div>
+			<div class="small-description">按原版点数阶段缩放基础衰减速度：默认 5:2.0 / 4:1.5 / 3:1.0 / 2:0.65 / 1:0.35；长间隔会逐阶段分段计算。</div>
+		</div>
 		<div class="settingsToggleItemWide">
 			<div><span class="gold">部位容量（mL）</span>：每点 = 容量 ÷ 5</div>
 			<div class="blp-capacity-row">
@@ -250,6 +277,11 @@
 			<label><input type="checkbox" data-blp-key="random-injection" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"> 注入量随机浮动（每批 ±25%）</label>
 			<label><input type="checkbox" data-blp-key="wash-notice" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"> 洗澡冲不掉体内液体时触发随机文本与压力</label>
 			<div class="small-description">洗澡/淋浴结束时若体内仍有残留液体，会显示随机描写并按残留量增加约 12–30 压力（每次进入该场景最多触发一次）。文本自动跟随当前汉化/游戏语言，也可用 BodyLiquidPersistenceConfig.washNoticeLanguage 强制 'zh' 或 'en'。</div>
+			<label><input type="checkbox" data-blp-key="decay-notice" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"> 体内液体随时间衰减时触发随机文本与压力</label>
+			<div class="small-description">仅阴道、肛门、口腔衰减时触发；文本按点数阶段 5–1 变化并自动跟随汉化/语言。默认每次衰减有 35% 概率触发（30 分钟游戏时间内最多一次），压力按阶段概率追加（5 最高、1 最低）。</div>
+			<div>
+				<label>体内衰减文本触发概率（%） <input type="number" class="blp-num" min="0" max="100" step="5" data-blp-key="decay-notice-chance" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"></label>
+			</div>
 		</div>
 		<details>
 			<summary>累计统计（mL）</summary>

@@ -8,8 +8,10 @@
  *   - Capacity defaults: mouth 50 mL, vagina 100 mL, anus 100 mL, other parts
  *     100 mL. Override via window.BodyLiquidPersistenceConfig.capacityMl.
  *   - Internal liquid decay acts on mL continuously with elapsed in-game time
- *     (default 10 mL/hour per internal part), proportionally across liquid
- *     types in that part, then re-projects vanilla points.
+ *     (default 10 mL/hour per internal part, scaled by projected stage: stage 5
+ *     fastest, stage 1 slowest), proportionally across liquid types in that
+ *     part, then re-projects vanilla points. Decay events may show bilingual
+ *     stage-specific descriptive text and conditionally add stress.
  *   - <<bodyliquid>> widget calls are intercepted so additions/removals update
  *     canonical mL and accumulate received-mL statistics (all parts).
  *   - Direct writes to $player.bodyliquid are reconciled on passage events.
@@ -26,6 +28,13 @@
 	var DEFAULT_DECAY_ML_PER_HOUR = 10;
 	var MIN_DECAY_ML_PER_HOUR = 1;
 	var MAX_DECAY_ML_PER_HOUR = 200;
+	var DEFAULT_DECAY_POINT_MULTIPLIERS = { '5': 2.0, '4': 1.5, '3': 1.0, '2': 0.65, '1': 0.35 };
+	var MIN_DECAY_POINT_MULTIPLIER = 0.05;
+	var MAX_DECAY_POINT_MULTIPLIER = 10;
+	var DEFAULT_DECAY_NOTICE_CHANCE = 0.35;
+	var DEFAULT_DECAY_NOTICE_COOLDOWN_MINUTES = 30;
+	var DEFAULT_DECAY_NOTICE_STRESS_CHANCE = { '5': 0.85, '4': 0.65, '3': 0.45, '2': 0.25, '1': 0.12 };
+	var DEFAULT_DECAY_NOTICE_STRESS_UNITS = { '5': 3, '4': 2, '3': 1.5, '2': 1, '1': 0.5 };
 	var DEFAULT_CAPACITY_ML = 100;
 	var DEFAULT_CAPACITIES_ML = { mouth: 50, vagina: 100, anus: 100, default: 100 };
 	var MIN_CAPACITY_ML = 5;
@@ -98,6 +107,22 @@
 	if (typeof rawConfig.washNoticeLanguage !== 'string' || !rawConfig.washNoticeLanguage) rawConfig.washNoticeLanguage = 'auto';
 	if (!(Number(rawConfig.washNoticeBaseStress) > 0)) rawConfig.washNoticeBaseStress = 12;
 	if (!(Number(rawConfig.washNoticeMaxStress) >= Number(rawConfig.washNoticeBaseStress))) rawConfig.washNoticeMaxStress = 30;
+	if (!rawConfig.decayPointMultipliers || typeof rawConfig.decayPointMultipliers !== 'object') {
+		rawConfig.decayPointMultipliers = Object.assign({}, DEFAULT_DECAY_POINT_MULTIPLIERS);
+	}
+	if (typeof rawConfig.decayNoticeEnabled !== 'boolean') rawConfig.decayNoticeEnabled = true;
+	if (!Number.isFinite(Number(rawConfig.decayNoticeChance)) || Number(rawConfig.decayNoticeChance) < 0 || Number(rawConfig.decayNoticeChance) > 1) {
+		rawConfig.decayNoticeChance = DEFAULT_DECAY_NOTICE_CHANCE;
+	}
+	if (!Number.isFinite(Number(rawConfig.decayNoticeCooldownMinutes)) || Number(rawConfig.decayNoticeCooldownMinutes) < 0) {
+		rawConfig.decayNoticeCooldownMinutes = DEFAULT_DECAY_NOTICE_COOLDOWN_MINUTES;
+	}
+	if (!rawConfig.decayNoticeStressChanceByStage || typeof rawConfig.decayNoticeStressChanceByStage !== 'object') {
+		rawConfig.decayNoticeStressChanceByStage = Object.assign({}, DEFAULT_DECAY_NOTICE_STRESS_CHANCE);
+	}
+	if (!rawConfig.decayNoticeStressByStage || typeof rawConfig.decayNoticeStressByStage !== 'object') {
+		rawConfig.decayNoticeStressByStage = Object.assign({}, DEFAULT_DECAY_NOTICE_STRESS_UNITS);
+	}
 	if (!(Number(rawConfig.injectionRandomMin) > 0)) rawConfig.injectionRandomMin = 0.75;
 	if (!(Number(rawConfig.injectionRandomMax) >= Number(rawConfig.injectionRandomMin))) rawConfig.injectionRandomMax = 1.25;
 	if (!rawConfig.speciesMlFactors || typeof rawConfig.speciesMlFactors !== 'object') {
@@ -145,6 +170,18 @@
 		var n = Number(value);
 		if (!Number.isFinite(n) || n <= 0) return DEFAULT_DECAY_ML_PER_HOUR;
 		return Math.max(MIN_DECAY_ML_PER_HOUR, Math.min(MAX_DECAY_ML_PER_HOUR, Math.round(n)));
+	}
+
+	function clampDecayPointMultiplier(value) {
+		var n = Number(value);
+		if (!Number.isFinite(n) || n <= 0) return 1;
+		return Math.max(MIN_DECAY_POINT_MULTIPLIER, Math.min(MAX_DECAY_POINT_MULTIPLIER, Math.round(n * 100) / 100));
+	}
+
+	function clampChance(value, fallback) {
+		var n = Number(value);
+		if (!Number.isFinite(n)) return fallback;
+		return Math.max(0, Math.min(1, n));
 	}
 
 	function clampPoint(value) {
@@ -342,6 +379,37 @@
 				? clampCapacityMl(cfgVal)
 				: (DEFAULT_CAPACITIES_ML[key] || DEFAULT_CAPACITY_ML);
 		}
+		if (!store.decayPointMultipliers || typeof store.decayPointMultipliers !== 'object') store.decayPointMultipliers = {};
+		var cfgMults = window.BodyLiquidPersistenceConfig.decayPointMultipliers || {};
+		var multKeys = ['5', '4', '3', '2', '1'];
+		for (var mi = 0; mi < multKeys.length; mi++) {
+			var mk = multKeys[mi];
+			if (Number.isFinite(Number(store.decayPointMultipliers[mk])) && Number(store.decayPointMultipliers[mk]) > 0) {
+				store.decayPointMultipliers[mk] = clampDecayPointMultiplier(store.decayPointMultipliers[mk]);
+				continue;
+			}
+			var baseMult = base && base.decayPointMultipliers ? Number(base.decayPointMultipliers[mk]) : NaN;
+			if (Number.isFinite(baseMult) && baseMult > 0) {
+				store.decayPointMultipliers[mk] = clampDecayPointMultiplier(baseMult);
+				continue;
+			}
+			var cfgMult = Number(cfgMults[mk]);
+			store.decayPointMultipliers[mk] = Number.isFinite(cfgMult) && cfgMult > 0
+				? clampDecayPointMultiplier(cfgMult)
+				: DEFAULT_DECAY_POINT_MULTIPLIERS[mk];
+		}
+		if (typeof store.decayNoticeEnabled !== 'boolean') {
+			store.decayNoticeEnabled = base && typeof base.decayNoticeEnabled === 'boolean'
+				? base.decayNoticeEnabled
+				: (window.BodyLiquidPersistenceConfig.decayNoticeEnabled !== false);
+		}
+		if (!Number.isFinite(Number(store.decayNoticeChance)) || Number(store.decayNoticeChance) < 0 || Number(store.decayNoticeChance) > 1) {
+			var baseChance = base ? Number(base.decayNoticeChance) : NaN;
+			var cfgChance = Number(window.BodyLiquidPersistenceConfig.decayNoticeChance);
+			store.decayNoticeChance = Number.isFinite(baseChance) && baseChance >= 0 && baseChance <= 1
+				? baseChance
+				: (Number.isFinite(cfgChance) && cfgChance >= 0 && cfgChance <= 1 ? cfgChance : DEFAULT_DECAY_NOTICE_CHANCE);
+		}
 		if (typeof store.contextInjectionEnabled !== 'boolean') {
 			store.contextInjectionEnabled = base && typeof base.contextInjectionEnabled === 'boolean'
 				? base.contextInjectionEnabled
@@ -374,10 +442,13 @@
 		var mb = window.maplebirch;
 		var mbDefault = {
 			decayMlPerHour: Number(V.options[OPTION_KEY].decayMlPerHour),
+			decayPointMultipliers: Object.assign({}, V.options[OPTION_KEY].decayPointMultipliers),
 			capacityMl: Object.assign({}, V.options[OPTION_KEY].capacityMl),
 			contextInjectionEnabled: V.options[OPTION_KEY].contextInjectionEnabled,
 			randomInjectionEnabled: V.options[OPTION_KEY].randomInjectionEnabled,
-			washNoticeEnabled: V.options[OPTION_KEY].washNoticeEnabled
+			washNoticeEnabled: V.options[OPTION_KEY].washNoticeEnabled,
+			decayNoticeEnabled: V.options[OPTION_KEY].decayNoticeEnabled,
+			decayNoticeChance: V.options[OPTION_KEY].decayNoticeChance
 		};
 		if (mb && mb.var && mb.var.options && typeof mb.var.options.define === 'function') {
 			try {
@@ -392,10 +463,13 @@
 			if (!mbStore || typeof mbStore !== 'object') {
 				mbStore = V.options.maplebirch[MB_OPTION_KEY] = {
 					decayMlPerHour: mbDefault.decayMlPerHour,
+					decayPointMultipliers: Object.assign({}, mbDefault.decayPointMultipliers),
 					capacityMl: Object.assign({}, mbDefault.capacityMl),
 					contextInjectionEnabled: mbDefault.contextInjectionEnabled,
 					randomInjectionEnabled: mbDefault.randomInjectionEnabled,
-					washNoticeEnabled: mbDefault.washNoticeEnabled
+					washNoticeEnabled: mbDefault.washNoticeEnabled,
+					decayNoticeEnabled: mbDefault.decayNoticeEnabled,
+					decayNoticeChance: mbDefault.decayNoticeChance
 				};
 			} else {
 				ensureOptionStoreShape(mbStore, seed, null);
@@ -435,6 +509,119 @@
 		}
 		window.BodyLiquidPersistenceConfig.decayMlPerHour = rate;
 		return rate;
+	}
+
+	function getDecayPointMultipliers() {
+		var result = {};
+		var stores = getOptionStores();
+		var candidates = [stores.mb, stores.own];
+		var cfg = window.BodyLiquidPersistenceConfig || {};
+		var cfgMults = cfg.decayPointMultipliers || {};
+		var stages = ['5', '4', '3', '2', '1'];
+		for (var si = 0; si < stages.length; si++) {
+			var stage = stages[si];
+			var value = NaN;
+			for (var ci = 0; ci < candidates.length; ci++) {
+				var store = candidates[ci];
+				if (store && store.decayPointMultipliers && typeof store.decayPointMultipliers === 'object') {
+					var candidate = Number(store.decayPointMultipliers[stage]);
+					if (Number.isFinite(candidate) && candidate > 0) {
+						value = candidate;
+						break;
+					}
+				}
+			}
+			if (!Number.isFinite(value) || value <= 0) {
+				var cfgVal = Number(cfgMults[stage]);
+				if (Number.isFinite(cfgVal) && cfgVal > 0) value = cfgVal;
+			}
+			if (!Number.isFinite(value) || value <= 0) value = Number(DEFAULT_DECAY_POINT_MULTIPLIERS[stage]);
+			result[stage] = clampDecayPointMultiplier(value);
+		}
+		return result;
+	}
+
+	function getDecayPointMultiplier(stage) {
+		var key = String(clampPoint(stage));
+		if (key === '0') return 1;
+		var mults = getDecayPointMultipliers();
+		return mults[key] || 1;
+	}
+
+	function setDecayPointMultiplier(stage, value) {
+		var key = String(clampPoint(stage));
+		if (key === '0') return 1;
+		var mult = clampDecayPointMultiplier(value);
+		ensureOptions();
+		var V = getVariables();
+		if (V && V.options) {
+			if (!V.options[OPTION_KEY] || typeof V.options[OPTION_KEY] !== 'object') V.options[OPTION_KEY] = {};
+			if (!V.options[OPTION_KEY].decayPointMultipliers || typeof V.options[OPTION_KEY].decayPointMultipliers !== 'object') {
+				V.options[OPTION_KEY].decayPointMultipliers = {};
+			}
+			V.options[OPTION_KEY].decayPointMultipliers[key] = mult;
+			var mbStore = V.options.maplebirch && V.options.maplebirch[MB_OPTION_KEY];
+			if (mbStore && typeof mbStore === 'object') {
+				if (!mbStore.decayPointMultipliers || typeof mbStore.decayPointMultipliers !== 'object') {
+					mbStore.decayPointMultipliers = {};
+				}
+				mbStore.decayPointMultipliers[key] = mult;
+			}
+		}
+		if (!window.BodyLiquidPersistenceConfig.decayPointMultipliers || typeof window.BodyLiquidPersistenceConfig.decayPointMultipliers !== 'object') {
+			window.BodyLiquidPersistenceConfig.decayPointMultipliers = {};
+		}
+		window.BodyLiquidPersistenceConfig.decayPointMultipliers[key] = mult;
+		return mult;
+	}
+
+	function getDecayNoticeEnabled() {
+		return getBooleanSetting('decayNoticeEnabled');
+	}
+
+	function getDecayNoticeChance() {
+		var stores = getOptionStores();
+		var candidates = [stores.mb, stores.own];
+		for (var i = 0; i < candidates.length; i++) {
+			var store = candidates[i];
+			if (store && Number.isFinite(Number(store.decayNoticeChance)) && Number(store.decayNoticeChance) >= 0 && Number(store.decayNoticeChance) <= 1) {
+				return clampChance(store.decayNoticeChance, DEFAULT_DECAY_NOTICE_CHANCE);
+			}
+		}
+		var cfg = window.BodyLiquidPersistenceConfig || {};
+		return clampChance(cfg.decayNoticeChance, DEFAULT_DECAY_NOTICE_CHANCE);
+	}
+
+	function setDecayNoticeChance(value) {
+		var chance = clampChance(value, DEFAULT_DECAY_NOTICE_CHANCE);
+		ensureOptions();
+		var V = getVariables();
+		if (V && V.options) {
+			if (!V.options[OPTION_KEY] || typeof V.options[OPTION_KEY] !== 'object') V.options[OPTION_KEY] = {};
+			V.options[OPTION_KEY].decayNoticeChance = chance;
+			var mbStore = V.options.maplebirch && V.options.maplebirch[MB_OPTION_KEY];
+			if (mbStore && typeof mbStore === 'object') mbStore.decayNoticeChance = chance;
+		}
+		window.BodyLiquidPersistenceConfig.decayNoticeChance = chance;
+		return chance;
+	}
+
+	function getDecayNoticeCooldownMinutes() {
+		var cfg = window.BodyLiquidPersistenceConfig || {};
+		var minutes = Number(cfg.decayNoticeCooldownMinutes);
+		if (!Number.isFinite(minutes) || minutes < 0) minutes = DEFAULT_DECAY_NOTICE_COOLDOWN_MINUTES;
+		return Math.min(1440, minutes);
+	}
+
+	function getDecayNoticeStageValue(prop, defaults, stage) {
+		var key = String(clampPoint(stage));
+		var cfg = window.BodyLiquidPersistenceConfig || {};
+		var map = cfg[prop];
+		var value = map && typeof map === 'object' ? Number(map[key]) : NaN;
+		if (!Number.isFinite(value)) value = Number(defaults[key]);
+		if (!Number.isFinite(value)) return 0;
+		if (prop === 'decayNoticeStressChanceByStage') return clampChance(value, Number(defaults[key]) || 0);
+		return Math.max(0, Math.min(20, value));
 	}
 
 	// ── Canonical mL state ────────────────────────────────────
@@ -484,6 +671,7 @@
 				version: STATE_VERSION,
 				ml: {},
 				lastDecayTime: now === null ? 0 : now,
+				lastDecayNoticeTime: 0,
 				stats: emptyStats(info)
 			};
 			for (var i = 0; i < info.parts.length; i++) {
@@ -508,6 +696,7 @@
 		if (!Number.isFinite(Number(state.stats.totalReceivedMl))) state.stats.totalReceivedMl = 0;
 		if (!Number.isFinite(Number(state.stats.totalDecayedMl))) state.stats.totalDecayedMl = 0;
 		if (!Number.isFinite(Number(state.lastDecayTime))) state.lastDecayTime = now === null ? 0 : now;
+		if (!Number.isFinite(Number(state.lastDecayNoticeTime))) state.lastDecayNoticeTime = 0;
 
 		for (var pi = 0; pi < info.parts.length; pi++) {
 			var p = info.parts[pi];
@@ -681,30 +870,73 @@
 	}
 
 	/**
+	 * Decay a part's total internal mL over elapsedSec using stage-dependent
+	 * multipliers. Stage is derived from the pre-decay projection (5 fastest,
+	 * 1 slowest); when a long interval crosses point thresholds, decay is
+	 * integrated piecewise stage by stage so faster high stages do not apply
+	 * to the low-stage tail.
+	 */
+	function computeStageDecayToTime(part, totalMl, elapsedSec) {
+		var total = Number(totalMl) || 0;
+		var remaining = Number(elapsedSec) || 0;
+		var stageBefore = projectPoint(part, total);
+		var basePerSec = getDecayMlPerHour() / 3600;
+		var current = total;
+		var guard = 0;
+		while (remaining > 1e-9 && current > 1e-9 && guard < 12) {
+			guard++;
+			var stage = projectPoint(part, current);
+			if (stage <= 0) break;
+			var rate = basePerSec * getDecayPointMultiplier(stage);
+			if (!(rate > 0)) break;
+			var lower = stage > 1 ? (stage - 1) * getMlPerPoint(part) : 0;
+			var span = current - lower;
+			if (span <= 1e-9) {
+				current = lower;
+				if (current <= 1e-9) { current = 0; break; }
+				continue;
+			}
+			var timeToBoundary = span / rate;
+			if (timeToBoundary <= remaining + 1e-9) {
+				current = lower;
+				remaining -= timeToBoundary;
+				if (current <= 1e-9) { current = 0; break; }
+			} else {
+				current -= remaining * rate;
+				remaining = 0;
+			}
+		}
+		if (current < 1e-6) current = 0;
+		return {
+			total: Math.max(0, current),
+			stageBefore: stageBefore,
+			stageAfter: projectPoint(part, current)
+		};
+	}
+
+	/**
 	 * Mutate canonical state: decay each internal part's total internal mL
-	 * linearly by elapsed time, proportional across liquid types.
-	 * Returns whether any internal mL changed. Does NOT write vanilla points.
+	 * by elapsed time using stage-dependent rates, proportional across liquid
+	 * types. Returns { changed, events } where events describe each part that
+	 * actually decayed. Does NOT write vanilla points.
 	 */
 	function decayStateTo(state, now) {
-		if (!state || now === null) return false;
+		var result = { changed: false, events: [] };
+		if (!state || now === null) return result;
 		var last = Number(state.lastDecayTime);
 		if (!Number.isFinite(last)) {
 			state.lastDecayTime = now;
-			return false;
+			return result;
 		}
 		if (now < last) {
 			state.lastDecayTime = now;
-			return false;
+			return result;
 		}
 		var elapsedSec = now - last;
-		if (elapsedSec <= 0) return false;
+		if (elapsedSec <= 0) return result;
 		state.lastDecayTime = now;
 
-		var decayMl = getDecayMlPerHour() * elapsedSec / 3600;
-		if (!(decayMl > 0)) return false;
-
 		var info = getPartInfo();
-		var changed = false;
 		for (var i = 0; i < info.inner.length; i++) {
 			var part = info.inner[i];
 			var pools = state.ml[part];
@@ -716,14 +948,15 @@
 			}
 			if (!(total > 0)) continue;
 
-			var actual = Math.min(total, decayMl);
-			if (!(actual > 0)) continue;
-			if (actual >= total - 1e-9) {
+			var decayed = computeStageDecayToTime(part, total, elapsedSec);
+			var actual = total - decayed.total;
+			if (!(actual > 1e-9)) continue;
+			if (decayed.total <= 1e-6) {
 				for (var j2 = 0; j2 < info.liquids.length; j2++) {
 					pools[info.liquids[j2]] = 0;
 				}
 			} else {
-				var factor = (total - actual) / total;
+				var factor = decayed.total / total;
 				for (var j3 = 0; j3 < info.liquids.length; j3++) {
 					var lq = info.liquids[j3];
 					var next = (Number(pools[lq]) || 0) * factor;
@@ -733,9 +966,147 @@
 			}
 			state.stats.decayedByPart[part] = (Number(state.stats.decayedByPart[part]) || 0) + actual;
 			state.stats.totalDecayedMl = (Number(state.stats.totalDecayedMl) || 0) + actual;
-			changed = true;
+			result.changed = true;
+			result.events.push({
+				part: part,
+				stage: decayed.stageBefore,
+				stageAfter: decayed.stageAfter,
+				beforeMl: total,
+				afterMl: decayed.total,
+				decayedMl: actual
+			});
 		}
-		return changed;
+		return result;
+	}
+
+	// ── Decay notices (bilingual, stage-specific, optional stress) ──
+
+	var pendingDecayNotices = [];
+	var decayNoticeFlushScheduled = false;
+
+	function applyStressUnits(units) {
+		var V = getVariables();
+		if (!V) return 0;
+		var amt = Number(units);
+		if (!Number.isFinite(amt) || amt <= 0) return 0;
+		var drunk = Number(V.drunk) || 0;
+		var mod = drunk <= 0
+			? 40
+			: 30 - Math.min(4, Math.max(0, Math.floor(drunk / 120))) * 5;
+		var before = Number(V.stress) || 0;
+		var max = Number(V.stressmax);
+		if (!Number.isFinite(max) || max <= 0) max = 10000;
+		var next = Math.max(0, Math.min(max, before + amt * mod));
+		V.stress = next;
+		return next - before;
+	}
+
+	function evaluateDecayNotices(events, state, now) {
+		if (!getDecayNoticeEnabled()) return;
+		if (!events || !events.length) return;
+		var targetParts = ['vagina', 'anus', 'mouth'];
+		var candidates = [];
+		for (var i = 0; i < events.length; i++) {
+			var ev = events[i];
+			if (targetParts.indexOf(ev.part) < 0) continue;
+			if (!(ev.decayedMl > 0.0001) || !(ev.stage >= 1)) continue;
+			candidates.push(ev);
+		}
+		if (!candidates.length) return;
+
+		var nowSec = Number(now);
+		if (!Number.isFinite(nowSec)) return;
+		var cooldownSec = getDecayNoticeCooldownMinutes() * 60;
+		var lastNotice = state ? Number(state.lastDecayNoticeTime) || 0 : 0;
+		if (cooldownSec > 0 && lastNotice > 0 && nowSec >= lastNotice && nowSec - lastNotice < cooldownSec) {
+			return;
+		}
+
+		var chance = getDecayNoticeChance();
+		if (!(chance > 0)) return;
+		if (chance < 1 && Math.random() >= chance) return;
+
+		var chosen = candidates[0];
+		for (var c = 1; c < candidates.length; c++) {
+			var cur = candidates[c];
+			if (cur.stage > chosen.stage || (cur.stage === chosen.stage && cur.decayedMl > chosen.decayedMl)) {
+				chosen = cur;
+			}
+		}
+		if (state) state.lastDecayNoticeTime = nowSec;
+
+		var lang = resolveWashNoticeLanguage();
+		var text = getDecayNoticeText(chosen.part, chosen.stage, lang);
+		var stressUnits = 0;
+		var stressApplied = 0;
+		var stressChance = getDecayNoticeStageValue(
+			'decayNoticeStressChanceByStage',
+			DEFAULT_DECAY_NOTICE_STRESS_CHANCE,
+			chosen.stage
+		);
+		if (stressChance > 0 && Math.random() < stressChance) {
+			stressUnits = getDecayNoticeStageValue(
+				'decayNoticeStressByStage',
+				DEFAULT_DECAY_NOTICE_STRESS_UNITS,
+				chosen.stage
+			);
+			stressApplied = applyStressUnits(stressUnits);
+		}
+
+		pendingDecayNotices.push({
+			text: text,
+			language: lang,
+			part: chosen.part,
+			stage: chosen.stage,
+			stageAfter: chosen.stageAfter,
+			decayedMl: chosen.decayedMl,
+			stressUnits: stressUnits,
+			stressApplied: stressApplied
+		});
+		scheduleDecayNoticeFlush();
+	}
+
+	function flushDecayNotices() {
+		if (!pendingDecayNotices.length) {
+			decayNoticeFlushScheduled = false;
+			return;
+		}
+		var doc = window.document;
+		if (!doc || typeof doc.querySelectorAll !== 'function') {
+			decayNoticeFlushScheduled = false;
+			return;
+		}
+		var passages = doc.querySelectorAll('#passages .passage');
+		var container = passages && passages.length ? passages[passages.length - 1] : null;
+		if (!container) {
+			decayNoticeFlushScheduled = false;
+			return;
+		}
+		var body = (typeof container.querySelector === 'function' && container.querySelector('.body')) || container;
+		var batch = pendingDecayNotices.splice(0, pendingDecayNotices.length);
+		for (var i = 0; i < batch.length; i++) {
+			var notice = batch[i];
+			var div = doc.createElement('div');
+			div.className = 'blp-decay-notice';
+			var span = doc.createElement('span');
+			span.className = 'lewd';
+			span.textContent = notice.text;
+			div.appendChild(span);
+			if (typeof body.appendChild === 'function') body.appendChild(div);
+		}
+		decayNoticeFlushScheduled = false;
+		if (pendingDecayNotices.length) scheduleDecayNoticeFlush();
+	}
+
+	function scheduleDecayNoticeFlush() {
+		if (decayNoticeFlushScheduled || !pendingDecayNotices.length) return;
+		decayNoticeFlushScheduled = true;
+		try {
+			window.setTimeout(flushDecayNotices, 0);
+			window.setTimeout(flushDecayNotices, 80);
+		} catch (e) {
+			decayNoticeFlushScheduled = false;
+		}
 	}
 
 	function projectAllToVanilla(state) {
@@ -779,8 +1150,10 @@
 		if (!state) return false;
 		var now = getNowSeconds();
 		if (now === null) return false;
-		var changed = decayStateTo(state, now);
+		var decayed = decayStateTo(state, now);
+		var changed = decayed.changed;
 		if (changed) {
+			evaluateDecayNotices(decayed.events, state, now);
 			projectAllToVanilla(state);
 			refreshCounters();
 		}
@@ -814,7 +1187,9 @@
 		}
 
 		var now = getNowSeconds();
-		var changed = decayStateTo(state, now);
+		var decayed = decayStateTo(state, now);
+		var changed = decayed.changed;
+		if (changed) evaluateDecayNotices(decayed.events, state, now);
 
 		for (var pi = 0; pi < info.parts.length; pi++) {
 			var p = info.parts[pi];
@@ -957,6 +1332,7 @@
 		var result = {
 			version: STATE_VERSION,
 			decayMlPerHour: getDecayMlPerHour(),
+			decayPointMultipliers: getDecayPointMultipliers(),
 			capacitiesMl: {},
 			mlPerLiquid: {},
 			currentMlByPart: {},
@@ -1063,6 +1439,160 @@
 
 	function pickRandom(list) {
 		return list[Math.floor(Math.random() * list.length)];
+	}
+
+	var DECAY_NOTICE_TEXTS = {
+		zh: {
+			vagina: {
+				'5': [
+					'阴道里积得满满的液体正沿着内壁缓慢渗漏，每动一下都能感觉到那份湿滑在明显减少。',
+					'体内深处那股沉甸甸的充盈感正在消退，浓稠的液体一点点向外流散。'
+				],
+				'4': [
+					'阴道里的液体正在慢慢变少，深处仍残留着沉甸甸的湿意。',
+					'你能感觉到体内的湿滑正一点点退去，却还远没有干透。'
+				],
+				'3': [
+					'残留在阴道里的液体又淡了一些，只剩下持续而暧昧的湿润感。',
+					'身体深处那份充盈已经不那么明显，液体还在缓慢消退。'
+				],
+				'2': [
+					'阴道深处只剩薄薄一层湿意，正随着时间一点点变淡。',
+					'那种黏滑的感觉已经所剩不多，偶尔还能察觉到一点残留。'
+				],
+				'1': [
+					'阴道里几乎感觉不到什么了，只剩最后一点微凉的潮湿正在消散。',
+					'残留在最深处的液体已非常稀薄，很快就要彻底消失了。'
+				]
+			},
+			anus: {
+				'5': [
+					'后穴深处积存的液体正缓慢向外渗流，饱胀感随着时间一点点减轻。',
+					'你能感觉到肛门里的充盈正在退去，黏稠的液体慢慢向外淌。'
+				],
+				'4': [
+					'后穴里的液体正在减少，深处还留着明显的滑腻与沉重感。',
+					'随着时间过去，肛门里的湿胀感慢慢变轻，却仍然清晰可觉。'
+				],
+				'3': [
+					'残留在后穴里的液体又消退了一些，只留下隐约的黏滑感。',
+					'肛门深处那份充盈已淡了不少，液体还在不紧不慢地减少。'
+				],
+				'2': [
+					'后穴里只剩少量湿滑的残留，感觉正在一点点淡去。',
+					'你偶尔还能察觉到肛门里微弱的黏腻，但已经所剩无几。'
+				],
+				'1': [
+					'后穴深处几乎要感觉不到残留了，只有最后一丝湿意还在消退。',
+					'肛门里那点微弱的滑腻正慢慢散去，很快便会彻底消失。'
+				]
+			},
+			mouth: {
+				'5': [
+					'口腔里还残留着不少黏稠的液体，正随着吞咽一点点变少。',
+					'喉咙深处那股浓稠的滑腻感仍很明显，但已经在缓慢消退。'
+				],
+				'4': [
+					'嘴里的黏滑感正在减轻，舌根处还留着明显的残留。',
+					'你能感觉到口腔里的东西正慢慢变淡，却还没有完全散去。'
+				],
+				'3': [
+					'残留在口腔里的味道又淡了一些，只剩若有若无的黏腻。',
+					'嘴里的滑腻感已经不那么明显，正随着时间慢慢消退。'
+				],
+				'2': [
+					'口腔里只剩薄薄一层黏滑，味道也变得很淡了。',
+					'舌根处偶尔还能尝到一点残留，正在慢慢淡去。'
+				],
+				'1': [
+					'嘴里几乎已经没有味道了，只剩最后一丝滑腻即将消失。',
+					'残留在口腔最深处的感觉变得极淡，很快就要彻底散去。'
+				]
+			},
+			fallback: {
+				'1': ['残留在体内的液体正随着时间慢慢减少。']
+			}
+		},
+		en: {
+			vagina: {
+				'5': [
+					'The fluid filling your vagina is slowly seeping out, and every movement makes its slick fullness noticeably lighter.',
+					'The heavy fullness deep inside is fading as the thick fluid gradually drains away.'
+				],
+				'4': [
+					'The fluid inside your vagina is slowly diminishing, though a heavy wetness still lingers deep within.',
+					'You can feel the slickness inside receding bit by bit, though you are far from dry.'
+				],
+				'3': [
+					'The fluid left in your vagina has thinned further, leaving only a steady, ambiguous wetness.',
+					'That deep fullness is no longer so pronounced as the fluid continues to fade.'
+				],
+				'2': [
+					'Only a thin trace of moisture remains deep in your vagina, fading little by little with time.',
+					'That slick sensation has mostly diminished, though you can still catch a faint remnant now and then.'
+				],
+				'1': [
+					'You can barely feel anything inside your vagina now—only the last cool trace of dampness is disappearing.',
+					'The fluid deep inside has become so faint that it will soon be gone entirely.'
+				]
+			},
+			anus: {
+				'5': [
+					'The fluid pooled deep in your rear is slowly seeping out, and the swollen fullness eases with every passing moment.',
+					'You can feel the fullness in your anus receding as the thick fluid gradually drains away.'
+				],
+				'4': [
+					'The fluid in your rear is diminishing, though a distinct slick heaviness remains deep inside.',
+					'As time passes, the wet pressure in your anus grows lighter, though it is still clearly noticeable.'
+				],
+				'3': [
+					'The fluid left in your rear has receded further, leaving only a faint slickness.',
+					'The fullness deep in your anus has faded considerably, and the fluid continues to dwindle.'
+				],
+				'2': [
+					'Only a little slick residue remains in your rear, its presence fading bit by bit.',
+					'You occasionally notice a faint stickiness in your anus, but almost nothing is left.'
+				],
+				'1': [
+					'You can barely feel any residue deep in your rear—only the last trace of dampness is fading.',
+					'That faint slickness in your anus is slowly dispersing and will soon vanish completely.'
+				]
+			},
+			mouth: {
+				'5': [
+					'Quite a lot of thick fluid still clings inside your mouth, thinning little by little as you swallow.',
+					'The thick slickness at the back of your throat is still obvious, but it is slowly fading.'
+				],
+				'4': [
+					'The slickness in your mouth is easing, though a clear remnant still lingers at the base of your tongue.',
+					'You can feel the residue inside your mouth growing fainter, though it has not yet dissolved completely.'
+				],
+				'3': [
+					'The taste left in your mouth has faded further, leaving only a vague stickiness.',
+					'The slickness in your mouth is no longer so noticeable as it slowly fades with time.'
+				],
+				'2': [
+					'Only a thin film of slickness remains in your mouth, and the taste has grown very faint.',
+					'You can still catch a trace of residue at the base of your tongue now and then, slowly fading away.'
+				],
+				'1': [
+					'There is almost no taste left in your mouth—only the last hint of slickness is about to disappear.',
+					'The sensation deep in your mouth has become extremely faint and will soon be gone entirely.'
+				]
+			},
+			fallback: {
+				'1': ['The fluid left inside you is slowly diminishing with time.']
+			}
+		}
+	};
+
+	function getDecayNoticeText(part, stage, lang) {
+		var s = Math.max(1, Math.min(5, Math.round(Number(stage) || 1)));
+		var langKey = lang === 'zh' ? 'zh' : 'en';
+		var bank = DECAY_NOTICE_TEXTS[langKey] || DECAY_NOTICE_TEXTS.en;
+		var partBank = bank[part] || bank.fallback;
+		var list = partBank[String(s)] || partBank['1'] || bank.fallback['1'];
+		return pickRandom(list);
 	}
 
 	function getPassageNoticeKey() {
@@ -1175,11 +1705,18 @@
 		if (!rows.length) {
 			rows.push('<tr><td colspan="3" style="text-align:center;opacity:0.7;">暂无液体记录</td></tr>');
 		}
+		var mults = stats.decayPointMultipliers || {};
+		var multSummary = ['5', '4', '3', '2', '1'].map(function (s) {
+			var v = Number(mults[s]);
+			if (!Number.isFinite(v)) v = 1;
+			return s + ':' + (Math.round(v * 100) / 100);
+		}).join(' / ');
 		return [
 			'<div class="small-description" style="margin-top:4px;">',
 			'体内当前存量：' + formatMl(stats.currentInternalMl) + ' mL · 体内累计接收：' + formatMl(stats.internalReceivedMl) + ' mL',
 			'<br>体外当前存量：' + formatMl(stats.currentExternalMl) + ' mL · 体外累计接收：' + formatMl(stats.externalReceivedMl) + ' mL',
-			'<br>累计衰减：' + formatMl(stats.totalDecayedMl) + ' mL · 累计接收总计：' + formatMl(stats.totalReceivedMl) + ' mL · 当前衰减速度：' + formatMl(stats.decayMlPerHour) + ' mL/小时',
+			'<br>累计衰减：' + formatMl(stats.totalDecayedMl) + ' mL · 累计接收总计：' + formatMl(stats.totalReceivedMl) + ' mL · 基础衰减速度：' + formatMl(stats.decayMlPerHour) + ' mL/小时',
+			'<br>阶段衰减倍率（点数 5→1）：' + multSummary,
 			'<br>注入量：种族/体型差异化 ' + (getContextInjectionEnabled() ? '开' : '关') + ' · 随机浮动 ' + (getRandomInjectionEnabled() ? '开' : '关'),
 			'</div>',
 			'<table class="blp-stats-table" style="width:100%;border-collapse:collapse;font-size:0.9em;margin-top:4px;">',
@@ -1209,6 +1746,8 @@
 			if (!key) continue;
 			if (key === 'decay') {
 				el.value = getDecayMlPerHour();
+			} else if (key.indexOf('decay-mult-') === 0) {
+				el.value = getDecayPointMultiplier(key.slice('decay-mult-'.length));
 			} else if (key.indexOf('capacity-') === 0) {
 				el.value = getConfiguredCapacityValue(key.slice('capacity-'.length));
 			} else if (key === 'context-injection') {
@@ -1217,6 +1756,10 @@
 				el.checked = getRandomInjectionEnabled();
 			} else if (key === 'wash-notice') {
 				el.checked = getWashNoticeEnabled();
+			} else if (key === 'decay-notice') {
+				el.checked = getDecayNoticeEnabled();
+			} else if (key === 'decay-notice-chance') {
+				el.value = Math.round(getDecayNoticeChance() * 100);
 			}
 		}
 	}
@@ -1227,6 +1770,8 @@
 		if (!key) return;
 		if (key === 'decay') {
 			el.value = setDecayMlPerHour(el.value);
+		} else if (key.indexOf('decay-mult-') === 0) {
+			el.value = setDecayPointMultiplier(key.slice('decay-mult-'.length), el.value);
 		} else if (key.indexOf('capacity-') === 0) {
 			var capKey = key.slice('capacity-'.length);
 			el.value = setCapacityMl(capKey, el.value);
@@ -1236,6 +1781,10 @@
 			setBooleanSetting('randomInjectionEnabled', !!el.checked);
 		} else if (key === 'wash-notice') {
 			setBooleanSetting('washNoticeEnabled', !!el.checked);
+		} else if (key === 'decay-notice') {
+			setBooleanSetting('decayNoticeEnabled', !!el.checked);
+		} else if (key === 'decay-notice-chance') {
+			el.value = Math.round(setDecayNoticeChance(Number(el.value) / 100) * 100);
 		}
 		renderStats();
 	}
@@ -1309,6 +1858,15 @@
 		ensureState: ensureState,
 		getDecayMlPerHour: getDecayMlPerHour,
 		setDecayMlPerHour: setDecayMlPerHour,
+		getDecayPointMultipliers: getDecayPointMultipliers,
+		getDecayPointMultiplier: getDecayPointMultiplier,
+		setDecayPointMultiplier: setDecayPointMultiplier,
+		getDecayNoticeEnabled: getDecayNoticeEnabled,
+		getDecayNoticeChance: getDecayNoticeChance,
+		setDecayNoticeChance: setDecayNoticeChance,
+		getDecayNoticeCooldownMinutes: getDecayNoticeCooldownMinutes,
+		getDecayNoticeText: getDecayNoticeText,
+		flushDecayNotices: flushDecayNotices,
 		getCapacityMl: getCapacityMl,
 		setCapacityMl: setCapacityMl,
 		getMlPerPoint: getMlPerPoint,
@@ -1358,10 +1916,15 @@
 			}
 		});
 
-		jq(document).off(':passagestart.bodyLiquidPersistence :passageend.bodyLiquidPersistence');
+		jq(document).off(':passagestart.bodyLiquidPersistence :passageend.bodyLiquidPersistence :passagedisplay.bodyLiquidPersistence');
 		jq(document).on(':passagestart.bodyLiquidPersistence', function () {
 			var name = getCurrentPassageName();
 			savedInner = RESTORE_PASSAGES.indexOf(name) >= 0 ? snapshotInnerState() : null;
+		});
+		jq(document).on(':passagedisplay.bodyLiquidPersistence', function () {
+			try {
+				flushDecayNotices();
+			} catch (e) { /* ignore notice flush errors */ }
 		});
 		jq(document).on(':passageend.bodyLiquidPersistence', function () {
 			try {

@@ -1,6 +1,15 @@
-# BodyLiquidPersistence v2.3.1（mL 容量 + 体内保留 + 时间衰减 + 现实射精量换算）
+# BodyLiquidPersistence v2.4.0（mL 容量 + 体内保留 + 分阶段衰减 + 现实射精量换算）
 
 适用于 Degrees of Lewdity 0.5.12.13 的独立 Mod，不依赖秋枫白桦或简易框架。
+
+## v2.4.0 更新
+
+- **点数阶段衰减速度**：体内液体按投影点数阶段缩放基础衰减速度，5 最快、1 最慢，默认倍率 `5:2.0 / 4:1.5 / 3:1.0 / 2:0.65 / 1:0.35`。长间隔会逐阶段分段积分，避免高阶段倍率套用到低阶段。
+- **分阶段衰减文本与概率压力**：
+  - 阴道、肛门、口腔发生衰减时，按阶段（5→1）随机显示不同的特殊描写；文本自动跟随当前汉化/语言，支持 `washNoticeLanguage` 强制 `'zh'` / `'en'`。
+  - 默认每次衰减有 35% 概率触发（30 分钟游戏时间内最多一次）；触发后按阶段概率追加压力（阶段 5 概率最高、压力最大，阶段 1 最低）。
+  - 可在游戏内设置中开关并调整触发概率；更多参数见 `BodyLiquidPersistenceConfig.decayNotice*`。
+  - 设置中新增「点数阶段衰减倍率」配置（5→1，各 0.05–10）。
 
 ## v2.3.1 更新
 
@@ -44,8 +53,9 @@
 
 2. **体内液体按 mL 连续衰减**
    - 只对 `innerbodyparts`（阴道、肛门、口腔）衰减；每个部位按 `mL/小时` 连续扣除，多种液体按比例分摊。
-   - 默认 `10 mL/小时`，可在游戏内设置调整（1–200 mL/小时，步长 1）。
+   - 默认基础速度 `10 mL/小时`，可在游戏内设置调整（1–200 mL/小时，步长 1）；实际速度再乘以当前点数阶段倍率（默认 5:2.0 / 4:1.5 / 3:1.0 / 2:0.65 / 1:0.35），5 最快、1 最慢。
    - 衰减发生在时间推进时；新增液体只会在加入之后的时间里衰减，不需要“增加时重置计时器”。
+   - 阴道、肛门、口腔衰减时可按概率显示分阶段特殊文本并视情况增加压力（可在设置中关闭）。
 
 3. **只洗体外，体内保留**
    - `<<wash>>` 只清空 `outerbodyparts`。
@@ -63,12 +73,16 @@
 
 ## 游戏内设置
 
-- **安装了秋枫白桦（Maplebirch）**：选项 → 模组设置 → **体内液体保留**，可调整「体内液体衰减速度（mL / 小时）」滑条并查看统计。
+- **安装了秋枫白桦（Maplebirch）**：选项 → 模组设置 → **体内液体保留**，可调整基础衰减速度、点数阶段倍率（5→1）、部位容量、衰减文本开关与触发概率，并查看统计。
 - **未安装秋枫白桦**：自动追加到原版 选项 → 通用 页底部。
 - 旧版 v1 的 `decayMinutesPerPoint` 设置会自动换算迁移为 `decayMlPerHour`。
 - 也可在控制台调用：
   - `window.BodyLiquidPersistence.getStats()` 查看统计对象
-  - `window.BodyLiquidPersistence.getDecayMlPerHour() / setDecayMlPerHour(20)` 读取/修改衰减速度
+  - `window.BodyLiquidPersistence.getDecayMlPerHour() / setDecayMlPerHour(20)` 读取/修改基础衰减速度
+  - `window.BodyLiquidPersistence.getDecayPointMultipliers() / setDecayPointMultiplier(5, 2.5)` 读取/修改阶段倍率
+  - `window.BodyLiquidPersistence.getDecayNoticeChance() / setDecayNoticeChance(0.35)` 读取/修改衰减文本触发概率（0–1）
+  - `window.BodyLiquidPersistenceConfig.decayNoticeCooldownMinutes` 调整触发冷却分钟数（默认 30，设为 0 关闭冷却）
+  - `window.BodyLiquidPersistenceConfig.decayNoticeStressChanceByStage` / `decayNoticeStressByStage` 调整各阶段压力概率与压力单位（默认压力单位按原版 `<<stress>>` 倍率换算）
 
 ## 文件
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.4.0 — 2027-01-01
+- 体内衰减按点数阶段缩放：5 最快、1 最慢，默认倍率 5:2.0 / 4:1.5 / 3:1.0 / 2:0.65 / 1:0.35；长间隔逐阶段分段计算。
+- 设置页新增「点数阶段衰减倍率」配置（5→1，各 0.05–10）。
+- 阴道、肛门、口腔衰减时按概率显示分阶段随机文本（5–1 阶段不同文案），自动跟随汉化/语言。
+- 衰减文本触发时按阶段概率追加压力（阶段 5 概率与数值最高，阶段 1 最低）；默认触发概率 35%，30 分钟游戏时间内最多触发一次，可在设置中开关并调整概率。
+- 新增 `decayNoticeEnabled` / `decayNoticeChance` / `decayNoticeCooldownMinutes` / `decayNoticeStressChanceByStage` / `decayNoticeStressByStage` 配置与对应控制台 API。
+
 ## 2.3.1 — 2027-01-01
 - 洗澡残留随机文本自动跟随汉化：当前 passage 为中文时显示中文文本，英文环境显示英文文本。
 - 支持 `BodyLiquidPersistenceConfig.washNoticeLanguage` 强制设置 `'zh'` / `'en'` / `'auto'`，默认 `'auto'`。
