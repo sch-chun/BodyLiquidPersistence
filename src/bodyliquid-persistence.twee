@@ -215,7 +215,7 @@
 			<div class="small-description">精液按当前活跃 NPC 种族在现实中的典型射精量换算 mL，再乘体型倍率（如猪约 200 mL、马约 80 mL、牛约 8 mL、人约 3.5 mL）；无活跃 NPC 时按人类 3.5 mL。</div>
 			<label><input type="checkbox" data-blp-key="random-injection" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"> 注入量随机浮动（每批 ±25%）</label>
 			<label><input type="checkbox" data-blp-key="wash-notice" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"> 洗澡冲不掉体内液体时触发随机文本与压力</label>
-			<div class="small-description">洗澡/淋浴结束时若体内仍有残留液体，会显示随机描写并按残留量增加约 12–30 压力（每次进入该场景最多触发一次）。</div>
+			<div class="small-description">洗澡/淋浴结束时若体内仍有残留液体，会显示随机描写并按残留量增加约 12–30 压力（每次进入该场景最多触发一次）。文本自动跟随当前汉化/游戏语言，也可用 BodyLiquidPersistenceConfig.washNoticeLanguage 强制 'zh' 或 'en'。</div>
 		</div>
 		<details>
 			<summary>累计统计（mL）</summary>
@@ -249,7 +249,7 @@
 			<div class="small-description">精液按当前活跃 NPC 种族在现实中的典型射精量换算 mL，再乘体型倍率（如猪约 200 mL、马约 80 mL、牛约 8 mL、人约 3.5 mL）；无活跃 NPC 时按人类 3.5 mL。</div>
 			<label><input type="checkbox" data-blp-key="random-injection" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"> 注入量随机浮动（每批 ±25%）</label>
 			<label><input type="checkbox" data-blp-key="wash-notice" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"> 洗澡冲不掉体内液体时触发随机文本与压力</label>
-			<div class="small-description">洗澡/淋浴结束时若体内仍有残留液体，会显示随机描写并按残留量增加约 12–30 压力（每次进入该场景最多触发一次）。</div>
+			<div class="small-description">洗澡/淋浴结束时若体内仍有残留液体，会显示随机描写并按残留量增加约 12–30 压力（每次进入该场景最多触发一次）。文本自动跟随当前汉化/游戏语言，也可用 BodyLiquidPersistenceConfig.washNoticeLanguage 强制 'zh' 或 'en'。</div>
 		</div>
 		<details>
 			<summary>累计统计（mL）</summary>

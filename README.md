@@ -1,6 +1,14 @@
-# BodyLiquidPersistence v2.3（mL 容量 + 体内保留 + 时间衰减 + 现实射精量换算）
+# BodyLiquidPersistence v2.3.1（mL 容量 + 体内保留 + 时间衰减 + 现实射精量换算）
 
 适用于 Degrees of Lewdity 0.5.12.13 的独立 Mod，不依赖秋枫白桦或简易框架。
+
+## v2.3.1 更新
+
+- **洗澡残留随机文本支持汉化**：
+  - 自动检测当前 passage 是否为中文环境，是则显示中文文本，否则显示英文文本。
+  - 可用 `window.BodyLiquidPersistenceConfig.washNoticeLanguage` 强制设置 `'zh'` / `'en'` / `'auto'`（默认 `'auto'`）。
+  - 自动检测会看当前 passage 是否含中文，也兼容 `document.documentElement.lang` / `$options.language` 等语言标记。
+  - 控制台可用 `resolveWashNoticeLanguage()` 查看当前判定结果。
 
 ## v2.3 更新
 

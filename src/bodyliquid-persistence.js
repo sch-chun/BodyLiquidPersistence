@@ -95,6 +95,7 @@
 	if (typeof rawConfig.contextInjectionEnabled !== 'boolean') rawConfig.contextInjectionEnabled = true;
 	if (typeof rawConfig.randomInjectionEnabled !== 'boolean') rawConfig.randomInjectionEnabled = true;
 	if (typeof rawConfig.washNoticeEnabled !== 'boolean') rawConfig.washNoticeEnabled = true;
+	if (typeof rawConfig.washNoticeLanguage !== 'string' || !rawConfig.washNoticeLanguage) rawConfig.washNoticeLanguage = 'auto';
 	if (!(Number(rawConfig.washNoticeBaseStress) > 0)) rawConfig.washNoticeBaseStress = 12;
 	if (!(Number(rawConfig.washNoticeMaxStress) >= Number(rawConfig.washNoticeBaseStress))) rawConfig.washNoticeMaxStress = 30;
 	if (!(Number(rawConfig.injectionRandomMin) > 0)) rawConfig.injectionRandomMin = 0.75;
@@ -1027,6 +1028,39 @@
 
 	var lastWashNoticeKey = null;
 
+	function detectPassageChinese() {
+		try {
+			var doc = window.document;
+			if (doc && typeof doc.querySelectorAll === 'function') {
+				var nodes = doc.querySelectorAll('#passages .passage, #passages, .passage');
+				var sample = '';
+				for (var i = 0; i < nodes.length && sample.length < 4000; i++) {
+					var el = nodes[i];
+					var t = el.innerText || el.textContent || '';
+					if (t) sample += t.slice(0, 2000);
+				}
+				var cjk = sample.match(/[\u4e00-\u9fff]/g);
+				if (cjk && cjk.length >= 6) return true;
+			}
+		} catch (e) { /* ignore */ }
+		try {
+			var htmlLang = (window.document && window.document.documentElement && window.document.documentElement.lang) || '';
+			if (/^zh/i.test(htmlLang)) return true;
+		} catch (e2) { /* ignore */ }
+		var V = getVariables();
+		var optLang = (V && V.options && (V.options.language || V.options.lang)) || '';
+		if (/^zh/i.test(String(optLang))) return true;
+		return false;
+	}
+
+	function resolveWashNoticeLanguage() {
+		var cfg = window.BodyLiquidPersistenceConfig || {};
+		var pref = String(cfg.washNoticeLanguage || 'auto').toLowerCase();
+		if (pref === 'zh' || pref === 'cn' || pref === 'chinese') return 'zh';
+		if (pref === 'en' || pref === 'english') return 'en';
+		return detectPassageChinese() ? 'zh' : 'en';
+	}
+
 	function pickRandom(list) {
 		return list[Math.floor(Math.random() * list.length)];
 	}
@@ -1048,7 +1082,25 @@
 		if (key && key === lastWashNoticeKey) return null;
 		lastWashNoticeKey = key;
 
-		var partPhrases = {
+		var lang = resolveWashNoticeLanguage();
+		var partPhrases = lang === 'zh' ? {
+			vagina: [
+				'无论清水怎样冲刷过腿间，残留在阴道里的黏滑液体就是冲不掉，依旧温热地留在体内。',
+				'你一遍遍清洗自己，可那股顽固的液体仍藏在阴道深处，水流根本触及不到。',
+				'水流洗净了皮肤，可阴道里那种温热而充盈的异物感依旧挥之不去——不管怎么做都冲不出来。'
+			],
+			anus: [
+				'你仔细擦洗、反复冲淋，但深藏在后穴里的黏稠液体怎么也洗不掉。',
+				'温水冲刷过身体，可肛门深处仍留着无法触及的东西，水流根本带不走它。',
+				'无论洗得多仔细，残留在后穴里的滑腻感都没有消失，让你觉得自己依旧不干净。'
+			],
+			mouth: [
+				'你反复漱口、吐水，可喉咙深处那股滑腻的味道怎么都散不去。',
+				'即使漱过口，你仍能感觉到口腔里黏糊糊的残留，怎么也冲不掉。',
+				'你试着把那股味道洗掉，但嘴里的浓稠残留依旧顽固地留着。'
+			],
+			fallback: ['尽管已经清洗过，残留在体内的液体还是冲不掉。']
+		} : {
 			vagina: [
 				'No matter how much water you let run between your legs, the slick fluid left inside your vagina refuses to wash away.',
 				'You rinse yourself again and again, but a stubborn fluid stays tucked deep in your pussy, beyond the reach of the water.',
@@ -1063,9 +1115,14 @@
 				'You rinse your mouth and spit more than once, but the lingering slick taste at the back of your throat refuses to go away.',
 				'Even after rinsing, you can still feel the sticky residue inside your mouth, impossible to wash out.',
 				'You try to wash the taste away, but the thick remnants in your mouth linger stubbornly.'
-			]
+			],
+			fallback: ['Despite washing, the fluid left inside you refuses to wash away.']
 		};
-		var closings = [
+		var closings = lang === 'zh' ? [
+			'皮肤干净了，身体深处却仍让你觉得自己很脏。',
+			'羞耻与烦躁涌上脸颊——无论怎么洗，都洗不干净。',
+			'你更用力地搓洗，却毫无用处；里面的东西根本洗不掉。'
+		] : [
 			'Your skin is clean, but you still feel dirty inside.',
 			'Frustration and shame heat your cheeks—no amount of washing will make you feel clean.',
 			'You scrub harder, but it makes no difference; you cannot wash away what is inside.'
@@ -1074,7 +1131,7 @@
 		var sentences = [];
 		for (var i = 0; i < residue.parts.length; i++) {
 			var p = residue.parts[i];
-			var options = partPhrases[p.part] || ['Despite washing, the fluid left inside you refuses to wash away.'];
+			var options = partPhrases[p.part] || partPhrases.fallback;
 			sentences.push(pickRandom(options));
 		}
 		sentences.push(pickRandom(closings));
@@ -1085,10 +1142,11 @@
 		var stress = Math.round(clampNumber(base + Math.floor(residue.totalMl / 20), base, max));
 
 		return {
-			text: sentences.join(' '),
+			text: sentences.join(lang === 'zh' ? '' : ' '),
 			stress: stress,
 			totalMl: residue.totalMl,
-			parts: residue.parts
+			parts: residue.parts,
+			language: lang
 		};
 	}
 
@@ -1259,6 +1317,7 @@
 		getWashNoticeEnabled: getWashNoticeEnabled,
 		getInternalResidue: getInternalResidue,
 		getWashNotice: getWashNotice,
+		resolveWashNoticeLanguage: resolveWashNoticeLanguage,
 		setBooleanSetting: setBooleanSetting,
 		beginVanillaChangeBatch: beginVanillaChangeBatch,
 		endVanillaChangeBatch: endVanillaChangeBatch,
