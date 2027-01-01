@@ -1,0 +1,19 @@
+{
+  "name": "BodyLiquidPersistence",
+  "version": "2.2.0-dol0.5.12.13",
+  "styleFileList": [],
+  "scriptFileList_inject_early": [],
+  "scriptFileList": [
+    "bodyliquid-persistence.js"
+  ],
+  "tweeFileList": [
+    "bodyliquid-persistence.twee"
+  ],
+  "imgFileList": [],
+  "additionFile": [
+    "readme.md"
+  ],
+  "addonPlugin": [],
+  "dependenceInfo": [],
+  "build": "11"
+}
