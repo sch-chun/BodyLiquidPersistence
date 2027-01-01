@@ -1,0 +1,252 @@
+:: BodyLiquidPersistence Widgets [widget]
+
+<!--
+  BodyLiquidPersistence — keep internal body liquids through washing/water,
+  maintain their mL as the canonical state, map mL to vanilla 0-5 points, and
+  decay internal mL over in-game time (handled by bodyliquid-persistence.js).
+
+  Changes vs. vanilla 0.5.12.13:
+  - <<bodyliquid>>: routes all point changes through the mod's mL tracker, so
+    vanilla additions/removals update canonical mL + received-mL statistics and
+    project canonical mL back into the vanilla 0-5 pools.
+  - <<waterwash>>: only loops outerbodyparts (not inner: vagina/anus/mouth),
+    and no longer calls washLoads() (so internal loads are not washed away).
+  - <<wash>>: clears only outside body liquids; does not call washLoads().
+-->
+
+<<widget "bodyliquid">><<silently>>
+	<!-- first argument is either bodypart, all, outside, inside, or clear (required) -->
+	<!-- second and later arguments are liquid types (semen, goo, nectar, or all; at least one required) -->
+	<!-- last argument is optional and if numeric - specifies the amount (default: 1) -->
+
+	<!-- process first argument and delete it so <<bodyliquid all all>> will work as expected -->
+	<<set $_bodypart to _args[0]>>
+	<<run _args.deleteAt(0)>>
+	<<set $_clear to $_bodypart is "clear">>
+	<<switch $_bodypart>>
+		<<case "all" "clear">>
+			<!-- use clone() to make sure we're not modifying setup -->
+			<<set $_bodypart to clone(setup.bodyliquid.bodyparts)>>
+		<<case "outside">>
+			<<set $_bodypart to clone(setup.bodyliquid.bodyparts)>>
+			<<run $_bodypart.delete(setup.bodyliquid.innerbodyparts)>>
+		<<case "inside">>
+			<<set $_bodypart to clone(setup.bodyliquid.innerbodyparts)>>
+		<<default>>
+			<<if setup.bodyliquid.bodyparts.includes($_bodypart)>>
+				<<set $_bodypart to [$_bodypart]>>
+			<<else>>
+				<<set $_fail to true>>
+			<</if>>
+		<!--/case -->
+	<</switch>>
+	<<if !$_fail and (!$_clear or _args.last() lte -5)>>
+		<<if !V.player.penisExist>>
+			<<run $_bodypart.delete("penis")>>
+		<</if>>
+		<<if !V.player.vaginaExist>>
+			<<run $_bodypart.delete("vagina", "vaginaoutside")>>
+		<</if>>
+		<<if $_bodypart.length is 0 and $options.debugdisable is "f">>
+			<<run console.log(Utils.GetStack(), "- attempt to slap bodyliquid on nonexistent genitals failed successfully")>>
+		<</if>>
+	<</if>>
+
+	<!-- select which liquids to modify, fail if none -->
+	<<if $_clear or _args.includes("all")>>
+		<<set $_liquids to clone(setup.bodyliquid.liquidtype)>>
+	<<else>>
+		<<set $_liquids to []>>
+		<<if _args.includesAny("goo", "slime", "fluid")>>
+			<!-- "slime" alternative because slime is a common descriptor -->
+			<!-- "fluid" alternative for <<tentacleadv>> -->
+			<<set $_liquids.push("goo")>>
+		<</if>>
+		<<if _args.includes("nectar")>>
+			<<set $_liquids.push("nectar")>>
+		<</if>>
+	<</if>>
+	<<if _args.includesAny("cum", "semen")>>
+		<!-- "cum" alternative because cum is a common descriptor -->
+		<<set $_liquids.push("semen")>>
+	<</if>>
+	<<if $_liquids.length is 0>>
+		<<set $_fail to true>>
+	<</if>>
+
+	<!-- process The Final Argument, if integer - assume amount, else default to 1 -->
+	<<if $_clear>>
+		<<set $_amount to -10>>
+	<<elseif Number.isInteger(_args.last())>>
+		<<set $_amount to _args.last()>>
+	<<else>>
+		<<set $_amount to 1>>
+	<</if>>
+
+	<<if $_fail is true>>
+	<<else>>
+		<<if window.BodyLiquidPersistence and window.BodyLiquidPersistence.beginVanillaChangeBatch>>
+			<<run window.BodyLiquidPersistence.beginVanillaChangeBatch()>>
+		<</if>>
+		<<for $_part range $_bodypart>>
+			<<for $_type range $_liquids>>
+				<<if window.BodyLiquidPersistence and window.BodyLiquidPersistence.applyVanillaBodyLiquidChange>>
+					<<run window.BodyLiquidPersistence.applyVanillaBodyLiquidChange($_part, $_type, $_amount)>>
+				<<else>>
+					<<set $player.bodyliquid[$_part][$_type] to Math.clamp($player.bodyliquid[$_part][$_type] + $_amount, 0, 5)>>
+				<</if>>
+			<</for>>
+		<</for>>
+		<<if window.BodyLiquidPersistence and window.BodyLiquidPersistence.endVanillaChangeBatch>>
+			<<run window.BodyLiquidPersistence.endVanillaChangeBatch()>>
+		<</if>>
+	<</if>>
+	<</silently>>
+	<<if $options.debugdisable is "f" and $_fail is true>>
+		<<error {
+			message	: `bodyliquid widget on ${Utils.GetStack()} failed, please report`,
+			source	: `Arguments: ${$_bodypart} | ${_args[0]} | ${_args[1]} | ${_args[2]} | ${_args[3]}.`
+		}>>
+	<</if>>
+<</widget>>
+
+<<widget "waterwash">>
+	<<if $combat isnot 1>>
+		<<for _bodypart range setup.bodyliquid.outerbodyparts>>
+			<<if $player.bodyliquid[_bodypart]["goo"] gte 1>><<set $waterwash += 1>><<set $allure += 500>><<bodyliquid _bodypart "goo" -1>><</if>>
+			<<if $player.bodyliquid[_bodypart]["semen"] gte 1>><<set $waterwash += 1>><<set $allure += 500>><<bodyliquid _bodypart "semen" -1>><</if>>
+			<<if $player.bodyliquid[_bodypart]["nectar"] gte 1>><<set $waterwash += 1>><<set $allure += 500>><<bodyliquid _bodypart "nectar" -1>><</if>>
+		<</for>>
+	<</if>>
+
+	<<if $waterwash is 0>> /* Return early if no lewd fluids */
+		<<set _waterWashText to false>> /* Temp variable to track if text is printed, checked in "waterbr" widget */
+		<<exit>>
+	<</if>>
+
+	<<if _waterDoesNotAttractAttention>>
+		<<if $waterwash gte 10>>
+			<span class="lewd">Copious amounts of lewd fluid washes into the water.</span>
+		<<elseif $waterwash gte 5>>
+			<span class="lewd">Lots of lewd fluid washes into the water.</span>
+		<<elseif $waterwash gte 2>>
+			<span class="lewd">Lewd fluid washes into the water.</span>
+		<<else>>
+			<span class="lewd">Some lewd fluid washes into the water.</span>
+		<</if>>
+	<<else>>
+		<<if $waterwash gte 10>>
+			<span class="lewd">Copious amounts of lewd fluid washes into the water. You hope it doesn't attract attention.</span>
+		<<elseif $waterwash gte 5>>
+			<span class="lewd">Lots of lewd fluid washes into the water. You hope it doesn't attract attention.</span>
+		<<elseif $waterwash gte 2>>
+			<span class="lewd">Lewd fluid washes into the water. You hope it doesn't attract attention.</span>
+		<<else>>
+			<span class="lewd">Some lewd fluid washes into the water. You hope it doesn't attract attention.</span>
+		<</if>>
+	<</if>>
+	<<set _waterWashText to true>>
+	<<set $waterwash to 0>>
+
+	<<washmakeup>>
+<</widget>>
+
+<<widget "wash">>
+	<<bodyliquid "outside" "all" -10>>
+	<<if $parasite.right_thigh.name is "maggot">>
+		<<removeparasite right_thigh>>
+	<</if>>
+	<<if $parasite.left_thigh.name is "maggot">>
+		<<removeparasite left_thigh>>
+	<</if>>
+	<<if $parasite.right_arm.name is "maggot">>
+		<<removeparasite right_arm>>
+	<</if>>
+	<<if $parasite.left_arm.name is "maggot">>
+		<<removeparasite left_arm>>
+	<</if>>
+	<<if $parasite.tummy.name is "maggot">>
+		<<removeparasite tummy>>
+	<</if>>
+	<<if $parasite.bottom.name is "maggot">>
+		<<removeparasite bottom>>
+	<</if>>
+
+	<<for _active_bodypart range setup.bodyparts>>
+		<<if $skin[_active_bodypart].pen is "pen" or $skin[_active_bodypart].pen is "lipstick" or $skin[_active_bodypart].pen is "mud">>
+			<<bodywriting_clear _active_bodypart>>
+		<</if>>
+	<</for>>
+	<<washmakeup>>
+<</widget>>
+
+<!--
+  Settings UI
+  - bodyLiquidPersistenceSettings: standalone fallback injected into the vanilla
+    Options → General page when Maplebirch is not present.
+  - bodyLiquidPersistenceConfig: Maplebirch "Options → Mod Settings" section.
+-->
+<<widget "bodyLiquidPersistenceSettings">>
+	<<run window.BodyLiquidPersistence && window.BodyLiquidPersistence.ensureOptions && window.BodyLiquidPersistence.ensureOptions()>>
+	<div class="settingsGrid" id="blp-settings-grid">
+		<div class="settingsHeader options"><span class="gold">体内液体保留</span></div>
+		<div class="settingsToggleItemWide">
+			<label for="blp-decay-ml-per-hour">体内液体衰减速度（mL / 小时）</label>
+			<input id="blp-decay-ml-per-hour" type="number" min="1" max="200" step="1" data-blp-key="decay"
+				onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)">
+			<div class="small-description">体内每个部位每小时清除的液体量（默认 10 mL/小时，按 mL 连续衰减，再映射回原版 0–5 点数）。</div>
+		</div>
+		<div class="settingsToggleItemWide">
+			<div><span class="gold">部位容量（mL）</span>：每点 = 容量 ÷ 5</div>
+			<div class="blp-capacity-row">
+				<label>口腔 <input type="number" class="blp-num" min="5" max="1000" step="5" data-blp-key="capacity-mouth" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"></label>
+				<label>阴道 <input type="number" class="blp-num" min="5" max="1000" step="5" data-blp-key="capacity-vagina" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"></label>
+				<label>肛门 <input type="number" class="blp-num" min="5" max="1000" step="5" data-blp-key="capacity-anus" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"></label>
+				<label>其他部位 <input type="number" class="blp-num" min="5" max="1000" step="5" data-blp-key="capacity-default" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"></label>
+			</div>
+		</div>
+		<div class="settingsToggleItemWide">
+			<label><input type="checkbox" data-blp-key="context-injection" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"> 按种族/体型差异化注入量</label>
+			<div class="small-description">精液按当前活跃 NPC 种族在现实中的典型射精量换算 mL，再乘体型倍率（如猪约 200 mL、马约 80 mL、牛约 8 mL、人约 3.5 mL）；无活跃 NPC 时按人类 3.5 mL。</div>
+			<label><input type="checkbox" data-blp-key="random-injection" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"> 注入量随机浮动（每批 ±25%）</label>
+		</div>
+		<details>
+			<summary>累计统计（mL）</summary>
+			<div class="blp-stats-container"></div>
+		</details>
+	</div>
+	<<run setTimeout(function () { if (window.BodyLiquidPersistence) { window.BodyLiquidPersistence.renderStats && window.BodyLiquidPersistence.renderStats(); window.BodyLiquidPersistence.renderSettings && window.BodyLiquidPersistence.renderSettings(); } }, 0)>>
+<</widget>>
+
+<<widget "bodyLiquidPersistenceConfig">>
+	<<run window.BodyLiquidPersistence && window.BodyLiquidPersistence.ensureOptions && window.BodyLiquidPersistence.ensureOptions()>>
+	<details open>
+		<summary class="settingsHeader options"><span class="gold">体内液体保留</span></summary>
+		<div class="numberslider-inline">
+			<label><span>体内液体衰减速度（mL / 小时）: </span>
+			<<numberslider "$options.maplebirch.BodyLiquidPersistence.decayMlPerHour" $options.maplebirch.BodyLiquidPersistence.decayMlPerHour 1 200 1>>
+			</label>
+		</div>
+		<div class="small-description">体内每个部位每小时清除的液体量（默认 10 mL/小时，按 mL 连续衰减，再映射回原版 0–5 点数）。</div>
+		<div class="settingsToggleItemWide">
+			<div><span class="gold">部位容量（mL）</span>：每点 = 容量 ÷ 5</div>
+			<div class="blp-capacity-row">
+				<label>口腔 <input type="number" class="blp-num" min="5" max="1000" step="5" data-blp-key="capacity-mouth" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"></label>
+				<label>阴道 <input type="number" class="blp-num" min="5" max="1000" step="5" data-blp-key="capacity-vagina" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"></label>
+				<label>肛门 <input type="number" class="blp-num" min="5" max="1000" step="5" data-blp-key="capacity-anus" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"></label>
+				<label>其他部位 <input type="number" class="blp-num" min="5" max="1000" step="5" data-blp-key="capacity-default" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"></label>
+			</div>
+		</div>
+		<div class="settingsToggleItemWide">
+			<label><input type="checkbox" data-blp-key="context-injection" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"> 按种族/体型差异化注入量</label>
+			<div class="small-description">精液按当前活跃 NPC 种族在现实中的典型射精量换算 mL，再乘体型倍率（如猪约 200 mL、马约 80 mL、牛约 8 mL、人约 3.5 mL）；无活跃 NPC 时按人类 3.5 mL。</div>
+			<label><input type="checkbox" data-blp-key="random-injection" onchange="window.BodyLiquidPersistence && window.BodyLiquidPersistence.handleSettingChange(this)"> 注入量随机浮动（每批 ±25%）</label>
+		</div>
+		<details>
+			<summary>累计统计（mL）</summary>
+			<div class="blp-stats-container"></div>
+		</details>
+	</details>
+	<hr>
+	<<run setTimeout(function () { if (window.BodyLiquidPersistence) { window.BodyLiquidPersistence.renderStats && window.BodyLiquidPersistence.renderStats(); window.BodyLiquidPersistence.renderSettings && window.BodyLiquidPersistence.renderSettings(); } }, 0)>>
+<</widget>>
